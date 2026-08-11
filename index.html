@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>月相 菜園プランナー（農業歴ベース）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  .moon-icon { font-size: 4rem; line-height: 1; }
+  .task-card { transition: all 0.2s; }
+  input[type=date] { color-scheme: dark; }
+</style>
+</head>
+<body class="bg-gray-950 text-gray-100 min-h-screen">
+<div class="max-w-5xl mx-auto px-4 py-10">
+  <h1 class="text-3xl font-bold text-center mb-2 text-indigo-400">月相 菜園プランナー</h1>
+  <p class="text-center text-gray-400 mb-8 text-sm">農業歴に基づいた月相別作業ガイド＆植物記録管理</p>
+
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <!-- Left: Today + Tasks -->
+    <div class="space-y-4">
+      <!-- Today Moon -->
+      <div class="bg-gray-900 rounded-2xl p-6 text-center">
+        <div class="text-sm text-gray-400 mb-1">今日: <span id="todayDate">—</span></div>
+        <div id="moonIcon" class="moon-icon mb-2">🌕</div>
+        <div id="moonPhase" class="text-xl font-bold text-white mb-1">—</div>
+        <div id="moonAge" class="text-sm text-gray-400 mb-1">月齢: —</div>
+        <div id="moonIllum" class="text-xs text-gray-500">照度: —%</div>
+      </div>
+
+      <!-- Today Tasks -->
+      <div class="bg-gray-900 rounded-2xl p-5">
+        <h2 class="text-base font-semibold text-indigo-300 mb-3">今日のおすすめ作業</h2>
+        <div id="todayTasks" class="space-y-2"></div>
+      </div>
+
+      <!-- Plant Log Form -->
+      <div class="bg-gray-900 rounded-2xl p-5">
+        <h2 class="text-base font-semibold text-indigo-300 mb-3">植物記録を追加</h2>
+        <div class="space-y-2 text-sm">
+          <input id="plantName" type="text" placeholder="植物名（例: トマト）" aria-label="植物名" class="w-full bg-gray-800 text-white rounded-lg px-3 py-2 border border-gray-700 focus:outline-none focus:border-indigo-500">
+          <input id="plantDate" type="date" aria-label="植え付け日" class="w-full bg-gray-800 text-white rounded-lg px-3 py-2 border border-gray-700 focus:outline-none focus:border-indigo-500">
+          <input id="waterDays" type="number" min="1" max="30" value="3" aria-label="水やり間隔（日）" placeholder="水やり間隔（日）" class="w-full bg-gray-800 text-white rounded-lg px-3 py-2 border border-gray-700 focus:outline-none focus:border-indigo-500">
+          <textarea id="plantNote" rows="2" placeholder="メモ（品種・場所など）" aria-label="メモ" class="w-full bg-gray-800 text-white rounded-lg px-3 py-2 border border-gray-700 focus:outline-none focus:border-indigo-500 resize-none text-sm"></textarea>
+          <button id="addPlantBtn" aria-label="植物を追加" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2 rounded-lg transition">追加</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Calendar + Plant List -->
+    <div class="lg:col-span-2 space-y-4">
+      <!-- Month Calendar -->
+      <div class="bg-gray-900 rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-4">
+          <button id="prevMonth" aria-label="前の月" class="text-gray-400 hover:text-white px-2 py-1 rounded-lg transition">◀</button>
+          <h2 id="calTitle" class="text-base font-semibold text-indigo-300">—</h2>
+          <button id="nextMonth" aria-label="次の月" class="text-gray-400 hover:text-white px-2 py-1 rounded-lg transition">▶</button>
+        </div>
+        <div class="grid grid-cols-7 gap-1 text-xs text-center text-gray-500 mb-1">
+          <div>日</div><div>月</div><div>火</div><div>水</div><div>木</div><div>金</div><div>土</div>
+        </div>
+        <div id="calGrid" class="grid grid-cols-7 gap-1"></div>
+        <div class="flex flex-wrap gap-3 mt-3 text-xs text-gray-400">
+          <span>🌑 新月 <span class="text-gray-500">種まき最適</span></span>
+          <span>🌓 上弦 <span class="text-gray-500">施肥</span></span>
+          <span>🌕 満月 <span class="text-gray-500">収穫</span></span>
+          <span>🌗 下弦 <span class="text-gray-500">剪定</span></span>
+        </div>
+      </div>
+
+      <!-- Plant Records -->
+      <div class="bg-gray-900 rounded-2xl p-5">
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-base font-semibold text-indigo-300">植物記録</h2>
+          <button id="clearPlantsBtn" aria-label="全植物記録を削除" class="text-xs text-gray-500 hover:text-red-400 transition">全削除</button>
+        </div>
+        <div id="plantList" class="space-y-3 max-h-80 overflow-y-auto"></div>
+        <div id="plantEmpty" class="text-sm text-gray-500 text-center py-4">植物記録がありません</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const LS_KEY = "moon_garden_v1";
+let plants = JSON.parse(localStorage.getItem(LS_KEY) || "[]");
+function escHtml(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+
+const LUNAR_CYCLE = 29.53058867;
+const KNOWN_NEW_MOON = new Date("2000-01-06T18:14:00Z").getTime();
+
+function getMoonAge(date) {
+  const diff = date.getTime() - KNOWN_NEW_MOON;
+  const days = diff / (1000 * 60 * 60 * 24);
+  let age = days % LUNAR_CYCLE;
+  if (age < 0) age += LUNAR_CYCLE;
+  return age;
+}
+
+function getMoonPhase(age) {
+  if (age < 1.85)   return { name: "新月", icon: "🌑", task: "新月", phase: "new" };
+  if (age < 7.38)   return { name: "三日月（上弦前）", icon: "🌒", task: "種まき", phase: "waxing_crescent" };
+  if (age < 9.22)   return { name: "上弦の月", icon: "🌓", task: "施肥", phase: "first_quarter" };
+  if (age < 14.77)  return { name: "十三夜（満月前）", icon: "🌔", task: "種まき", phase: "waxing_gibbous" };
+  if (age < 16.61)  return { name: "満月", icon: "🌕", task: "収穫", phase: "full" };
+  if (age < 22.15)  return { name: "十六夜（下弦前）", icon: "🌖", task: "収穫", phase: "waning_gibbous" };
+  if (age < 23.99)  return { name: "下弦の月", icon: "🌗", task: "剪定", phase: "last_quarter" };
+  if (age < 29.53)  return { name: "晦日（新月前）", icon: "🌘", task: "剪定", phase: "waning_crescent" };
+  return { name: "新月", icon: "🌑", task: "新月", phase: "new" };
+}
+
+function getIllumination(age) {
+  return Math.round((1 - Math.cos(age / LUNAR_CYCLE * 2 * Math.PI)) / 2 * 100);
+}
+
+const TASK_GUIDE = {
+  "新月":   { tasks: ["土壌の整備", "堆肥・肥料を施す", "種まき準備"], tips: "土の活力が高まる時期。翌日以降の種まきに向けた準備最適。", color: "bg-gray-700 border-gray-600" },
+  "種まき": { tasks: ["葉物野菜の種まき", "果菜類の播種", "苗の植え付け"], tips: "月が満ちる力で地上部（葉・実）への栄養が上昇。種まきに最適。", color: "bg-green-900 border-green-700" },
+  "施肥":   { tasks: ["追肥（速効性肥料）", "液体肥料の散布", "根の周りの土作り"], tips: "上弦の月。栄養を根から茎・葉へ引き上げる力が活発。施肥効果最大。", color: "bg-yellow-900 border-yellow-700" },
+  "収穫":   { tasks: ["果菜類の収穫", "根菜類の収穫", "ハーブの収穫・乾燥"], tips: "満月前後は植物の水分・栄養が最大。収穫物の品質・保存性が高まる。", color: "bg-orange-900 border-orange-700" },
+  "剪定":   { tasks: ["不要枝の剪定", "雑草除去・草刈り", "球根の掘り上げ"], tips: "下弦の月。植物の力が地下へ向かう。根を傷つける作業・剪定に最適。", color: "bg-purple-900 border-purple-700" },
+};
+
+let calYear, calMonth;
+
+function today() { return new Date(); }
+
+function init() {
+  const now = today();
+  calYear = now.getFullYear();
+  calMonth = now.getMonth();
+  updateToday();
+  renderCalendar();
+  renderPlants();
+  document.getElementById("todayDate").textContent = now.toLocaleDateString("ja-JP");
+
+  // Default date
+  document.getElementById("plantDate").value = now.toISOString().slice(0, 10);
+}
+
+function updateToday() {
+  const now = today();
+  const age = getMoonAge(now);
+  const phase = getMoonPhase(age);
+  const illum = getIllumination(age);
+
+  document.getElementById("moonIcon").textContent = phase.icon;
+  document.getElementById("moonPhase").textContent = phase.name;
+  document.getElementById("moonAge").textContent = "月齢: " + age.toFixed(1) + "日";
+  document.getElementById("moonIllum").textContent = "照度: " + illum + "%";
+
+  const guide = TASK_GUIDE[phase.task] || TASK_GUIDE["新月"];
+  const taskDiv = document.getElementById("todayTasks");
+  taskDiv.innerHTML = "";
+
+  const header = document.createElement("div");
+  header.className = `task-card rounded-lg p-3 border ${guide.color} mb-2`;
+  const phaseTitle = document.createElement("div");
+  phaseTitle.className = "font-bold text-white text-sm mb-1";
+  phaseTitle.textContent = phase.task + "の時期";
+  const tips = document.createElement("div");
+  tips.className = "text-xs text-gray-300";
+  tips.textContent = guide.tips;
+  header.appendChild(phaseTitle); header.appendChild(tips);
+  taskDiv.appendChild(header);
+
+  guide.tasks.forEach(task => {
+    const div = document.createElement("div");
+    div.className = "flex items-center gap-2 text-sm text-gray-200";
+    div.innerHTML = `<span class="text-green-400">✓</span><span>${task}</span>`;
+    taskDiv.appendChild(div);
+  });
+}
+
+function renderCalendar() {
+  const title = document.getElementById("calTitle");
+  title.textContent = calYear + "年 " + (calMonth + 1) + "月";
+
+  const grid = document.getElementById("calGrid");
+  grid.innerHTML = "";
+
+  const now = today();
+  const firstDay = new Date(calYear, calMonth, 1);
+  const lastDay = new Date(calYear, calMonth + 1, 0);
+  const startDow = firstDay.getDay();
+
+  // Empty cells before first day
+  for (let i = 0; i < startDow; i++) {
+    const empty = document.createElement("div");
+    grid.appendChild(empty);
+  }
+
+  for (let d = 1; d <= lastDay.getDate(); d++) {
+    const date = new Date(calYear, calMonth, d);
+    const age = getMoonAge(date);
+    const phase = getMoonPhase(age);
+    const isToday = date.toDateString() === now.toDateString();
+
+    const cell = document.createElement("div");
+    cell.className = `rounded-lg p-1 text-center text-xs cursor-default ${isToday ? "bg-indigo-700 ring-1 ring-indigo-400" : "bg-gray-800 hover:bg-gray-700"}`;
+    cell.setAttribute("title", d + "日: " + phase.name + "（月齢" + age.toFixed(1) + "）");
+    cell.innerHTML = `<div class="font-semibold text-gray-200">${d}</div><div>${phase.icon}</div>`;
+    grid.appendChild(cell);
+  }
+}
+
+document.getElementById("prevMonth").addEventListener("click", () => {
+  calMonth--; if (calMonth < 0) { calMonth = 11; calYear--; } renderCalendar();
+});
+document.getElementById("nextMonth").addEventListener("click", () => {
+  calMonth++; if (calMonth > 11) { calMonth = 0; calYear++; } renderCalendar();
+});
+
+document.getElementById("addPlantBtn").addEventListener("click", () => {
+  const name = document.getElementById("plantName").value.trim();
+  const date = document.getElementById("plantDate").value;
+  const waterDays = parseInt(document.getElementById("waterDays").value) || 3;
+  const note = document.getElementById("plantNote").value.trim();
+  if (!name || !date) return;
+
+  plants.push({ id: Date.now(), name, date, waterDays, note, lastWatered: date });
+  localStorage.setItem(LS_KEY, JSON.stringify(plants));
+  document.getElementById("plantName").value = "";
+  document.getElementById("plantNote").value = "";
+  renderPlants();
+});
+
+document.getElementById("clearPlantsBtn").addEventListener("click", () => {
+  plants = []; localStorage.removeItem(LS_KEY); renderPlants();
+});
+
+function renderPlants() {
+  const list = document.getElementById("plantList");
+  const empty = document.getElementById("plantEmpty");
+  list.innerHTML = "";
+
+  if (plants.length === 0) { empty.classList.remove("hidden"); return; }
+  empty.classList.add("hidden");
+
+  const now = today();
+  plants.slice().reverse().forEach(p => {
+    const planted = new Date(p.date);
+    const daysSince = Math.floor((now - planted) / 86400000);
+    const lastW = new Date(p.lastWatered);
+    const daysSinceWater = Math.floor((now - lastW) / 86400000);
+    const waterDue = daysSinceWater >= p.waterDays;
+
+    const div = document.createElement("div");
+    div.className = `bg-gray-800 rounded-xl p-3 border ${waterDue ? "border-yellow-600" : "border-gray-700"}`;
+    div.innerHTML = `
+      <div class="flex items-start justify-between">
+        <div>
+          <div class="font-semibold text-white">${escHtml(p.name)}</div>
+          <div class="text-xs text-gray-400">植え付け: ${escHtml(p.date)} (${daysSince}日経過)</div>
+          ${p.note ? `<div class="text-xs text-gray-500 mt-0.5">${escHtml(p.note)}</div>` : ""}
+          <div class="text-xs mt-1 ${waterDue ? "text-yellow-400 font-semibold" : "text-gray-400"}">
+            ${waterDue ? "💧 水やり時期です！" : `次回水やり: ${p.waterDays - daysSinceWater}日後`}
+          </div>
+        </div>
+        <div class="flex gap-1 ml-2 flex-shrink-0">
+          <button aria-label="${escHtml(p.name)}の水やりを記録" data-water="${p.id}" class="text-xs bg-blue-700 hover:bg-blue-600 text-white px-2 py-1 rounded-lg transition">水やり</button>
+          <button aria-label="${escHtml(p.name)}を削除" data-del="${p.id}" class="text-xs bg-red-900 hover:bg-red-700 text-red-300 px-2 py-1 rounded-lg transition">削除</button>
+        </div>
+      </div>
+    `;
+    list.appendChild(div);
+  });
+
+  list.addEventListener("click", e => {
+    const waterId = e.target.dataset.water;
+    const delId = e.target.dataset.del;
+    if (waterId) {
+      const p = plants.find(p => p.id == waterId);
+      if (p) { p.lastWatered = today().toISOString().slice(0, 10); localStorage.setItem(LS_KEY, JSON.stringify(plants)); renderPlants(); }
+    }
+    if (delId) {
+      plants = plants.filter(p => p.id != delId);
+      localStorage.setItem(LS_KEY, JSON.stringify(plants)); renderPlants();
+    }
+  }, { once: true });
+}
+
+init();
+</script>
+</body>
+</html>
